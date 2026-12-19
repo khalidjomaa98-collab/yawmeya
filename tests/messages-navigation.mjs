@@ -15,6 +15,10 @@ context.A={closeModal(){context.ui.modal=null;},hrBack(){context.ui.hr=false;}};
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('const mapNote ='),source.indexOf('const extraDays =')),context);
 vm.runInContext(source.slice(source.indexOf('const shownReleases ='),source.indexOf('const replay =')),context);
+vm.runInContext(`var RELEASE_NOTES=[
+  {version:42,changes:['all-42',{t:'admin-42',roles:['admin']}]},
+  {version:43,changes:['all-43',{t:'till-43',roles:['admin','cashier']}]},
+  {version:44,changes:[{t:'admin-44',roles:['admin']}]}];`,context);
 
 const note=(id,recipient_id,read=false)=>({id,recipient_id,kind:'personal',read,text:'sample',ts:'2026-11-12T10:00Z'});
 context.receivePersonalMessages([note('other','another-worker')]);
@@ -56,6 +60,15 @@ context.me={id:'manager',role:'admin'};
 context.offerReleaseNotes();
 assert.equal(context.ui.modal.lastSeen,0,'release history is scoped to each account');
 context.goBackInApp();
+context.goBackInApp();
+assert.deepEqual(JSON.parse(JSON.stringify(context.releaseNotesFor('cashier',41))),[{version:42,changes:['all-42']},{version:43,changes:['all-43','till-43']}],'cashiers do not see admin-only changes');
+assert.deepEqual(JSON.parse(JSON.stringify(context.releaseNotesFor('admin',0))),[{version:43,changes:['all-43','till-43']}],'a first sign-in sees the current release only');
+context.APP_VERSION=44;
+context.me={id:'new-staff',role:'staff'};
+context.offerReleaseNotes();
+assert.equal(context.ui.modal,null,'nothing to show this role means no sheet');
+assert.equal(storage.get('hcash-seen-release:new-staff'),'44','and the release is still marked as seen');
+context.me={id:'manager',role:'admin'};
 context.ui.hr=true;
 context.goBackInApp();
 assert.equal(context.ui.hr,false);
@@ -65,4 +78,4 @@ context.goBackInApp();
 assert.equal(context.ui.tab,'dev');
 context.goBackInApp();
 assert.equal(context.ui.tab,'kenash');
-console.log('PASS: private alerts, deduplication, per-account release notes and app Back navigation');
+console.log('PASS: private alerts, deduplication, per-account, role-aware release notes and app Back navigation');

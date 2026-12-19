@@ -1,12 +1,12 @@
 'use strict';
 const CFG = window.YAWMEYA_CONFIG;
 const APP_VERSION = 47; // bump with version.json on every release so open apps refresh themselves
-// Append the changes for each release before bumping APP_VERSION.
+// Append the changes for each release before bumping APP_VERSION. A plain string is for everyone; {t, roles} limits a change to those roles.
 const RELEASE_NOTES = [
   {version:41, changes:[
-    'اختيار درج الإكسسوارات في أخدت وأعطيت لما يكون متفعّل للمحل.',
+    {t:'اختيار درج الإكسسوارات في أخدت وأعطيت لما يكون متفعّل للمحل.', roles:['admin','cashier']},
     'رسائل خاصة من هشام لموظف محدد.',
-    'حضور وانصراف فقط، وكشف مرتب فيه أوقات وساعات كل يوم.',
+    {t:'حضور وانصراف فقط، وكشف مرتب فيه أوقات وساعات كل يوم.', roles:['admin']},
     'ثيم جلاس اختياري من «شكل البرنامج».'
   ]},
   {version:42, changes:[
@@ -19,23 +19,23 @@ const RELEASE_NOTES = [
     'تحسين زر الرجوع وخيار إعادة المحاولة لو التحميل اتأخر.'
   ]},
   {version:44, changes:[
-    'اختيار درج الإكسسوارات بيبقى واضح وثابت أثناء التسجيل.',
-    'حسابات حضور وانصراف فقط، وعرض أوضح للأرقام الكبيرة.'
+    {t:'اختيار درج الإكسسوارات بيبقى واضح وثابت أثناء التسجيل.', roles:['admin','cashier']},
+    {t:'حسابات حضور وانصراف فقط، وعرض أوضح للأرقام الكبيرة.', roles:['admin']}
   ]},
   {version:45, changes:[
-    'رصيد درج الإكسسوارات ظاهر بوضوح، وصافي الحركة ظاهر لو رصيد البداية مش متسجل.',
-    'تأكيد التسجيل بيظهر فور رد السيرفر وبيختفي تلقائيًا.'
+    {t:'رصيد درج الإكسسوارات ظاهر بوضوح، وصافي الحركة ظاهر لو رصيد البداية مش متسجل.', roles:['admin','cashier']},
+    {t:'تأكيد التسجيل بيظهر فور رد السيرفر وبيختفي تلقائيًا.', roles:['admin','cashier']}
   ]},
   {version:46, changes:[
-    'زرار «سجّل» في أخدت وأعطيت والبيع بقى ظاهر دايمًا تحت، حتى على الموبايلات الصغيرة.',
+    {t:'زرار «سجّل» في أخدت وأعطيت والبيع بقى ظاهر دايمًا تحت، حتى على الموبايلات الصغيرة.', roles:['admin','cashier']},
     'تنبيه الرسالة الجديدة مبقاش بيغطي النافذة المفتوحة.',
-    'لو نسيت تختار الدرج أو الاسم، الغلطة بتبان قدامك على طول.'
+    {t:'لو نسيت تختار الدرج أو الاسم، الغلطة بتبان قدامك على طول.', roles:['admin','cashier']}
   ]},
   {version:47, changes:[
-    'لو موظف نسي ينصرف: تقدر تقفل ورديته من صفحة المتابعة على طول بزرار «اقفل الوردية».',
-    'صفحة الحضور بقت أبسط: المتابعة والموظفين والمرتبات والمراجعة في صف واحد.',
-    'رسايل جماعية: ابعت لكذا موظف أو لمحل كامل أو للكل مرة واحدة.',
-    'آخر رسالة بعتها مبقتش بتفضل ظاهرة في الرئيسية.'
+    {t:'لو موظف نسي ينصرف: تقدر تقفل ورديته من صفحة المتابعة على طول بزرار «اقفل الوردية».', roles:['admin']},
+    {t:'صفحة الحضور بقت أبسط: المتابعة والموظفين والمرتبات والمراجعة في صف واحد.', roles:['admin']},
+    {t:'رسايل جماعية: ابعت لكذا موظف أو لمحل كامل أو للكل مرة واحدة.', roles:['admin']},
+    {t:'آخر رسالة بعتها مبقتش بتفضل ظاهرة في الرئيسية.', roles:['admin']}
   ]}
 ];
 const RECOVERY_EMAIL = 'k_elgindy@yahoo.com';
@@ -767,8 +767,8 @@ function renderModal(){
     return sheet('<h2>الرسائل المرسلة</h2>',messages.length?`<ul class="list">${messageRows(messages,'sent')}</ul>`:'<p class="empty">مفيش رسائل مرسلة لسه.</p>');
   }
   if(m.kind==='releaseNotes'){
-    const updates=RELEASE_NOTES.filter(r=>r.version>m.lastSeen&&r.version<=APP_VERSION);
-    return sheet(`<h2>إيه الجديد في إصدار ${APP_VERSION}؟</h2>`,`${updates.map(r=>`<section class="release-notes"><h3>إصدار ${r.version}</h3><ul>${r.changes.map(change=>`<li>${esc(change)}</li>`).join('')}</ul></section>`).join('')}<button class="btn primary wide" data-a="closeModal">تمام</button>`);
+    const updates=releaseNotesFor(me.role,m.lastSeen);
+    return sheet(`<h2>إيه الجديد في إصدار ${APP_VERSION}؟</h2>`,`${updates.map(r=>`<section class="release-notes">${updates.length>1||r.version!==APP_VERSION?`<h3>إصدار ${r.version}</h3>`:''}<ul>${r.changes.map(change=>`<li>${esc(change)}</li>`).join('')}</ul></section>`).join('')}<button class="btn primary wide" data-a="closeModal">تمام</button>`);
   }
   if(m.kind==='composeMessage'&&me.role==='admin'){
     const recipients=S.users.filter(u=>u.active&&['cashier','staff'].includes(u.role));
@@ -949,9 +949,16 @@ function offerReleaseNotes(){
   const key=`hcash-seen-release:${DEMO?'demo:':''}${me.id}`;
   const lastSeen=Number(lsGet(key))||0;
   if(lastSeen>=APP_VERSION||shownReleases.has(key))return;
-  ui.modal={kind:'releaseNotes',lastSeen};
   shownReleases.add(key);
   lsSet(key,String(APP_VERSION));
+  if(releaseNotesFor(me.role,lastSeen).length)ui.modal={kind:'releaseNotes',lastSeen};
+}
+// Only the changes this role can see. A first sign-in (nothing seen yet) gets the current release only, not the whole history.
+function releaseNotesFor(role,lastSeen){
+  const from=lastSeen?lastSeen:APP_VERSION-1;
+  return RELEASE_NOTES.filter(r=>r.version>from&&r.version<=APP_VERSION)
+    .map(r=>({version:r.version,changes:r.changes.filter(c=>typeof c==='string'||c.roles.includes(role)).map(c=>typeof c==='string'?c:c.t)}))
+    .filter(r=>r.changes.length);
 }
 function syncBrowserBack(){
   if(isNative()||history.state?.hcashBack||navigator.userActivation?.hasBeenActive===false)return;
