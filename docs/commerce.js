@@ -19,7 +19,46 @@ window.HCashCommerce=(()=>{
  function returnItem(r){return `<li class="item tap return-row" data-a="detail" data-v="return:${r.id}"><span class="av return-av" aria-hidden="true">↩</span><div class="mid"><button class="detail-title" data-a="detail" data-v="return:${r.id}">${esc(r.name)}</button><small>مرتجع × ${r.qty} · ${dn(r.pay,r.shopId)} · ${tm(r.ts)}</small><small>${r.restock?'رجع للمخزن':'لم يرجع للمخزن'}</small></div><div class="end"><span class="amt gave-t">−${money(r.amount)}</span></div></li>`;}
  function returnList(d){const rs=dayReturns(d);return rs.length?`<section><h2>مرتجعات اليوم</h2><ul class="list">${rs.slice().sort((a,b)=>b.ts-a.ts).map(returnItem).join('')}</ul></section>`:'';}
  function infoRow(label,value){return `<div><dt>${label}</dt><dd>${value}</dd></div>`;}
+ // Stock history: when each device entered, was topped up, sold, returned or corrected.
+ let stock={key:null,rows:null,error:false};
+ const STOCK={add:['دخل المخزن','in'],restock:['زيادة كمية','in'],sale_cancel:['إلغاء بيع · رجع المخزن','in'],return:['مرتجع عميل · رجع المخزن','in'],sale:['اتباع','out'],reduce:['تقليل كمية يدوي','out'],archive:['اتشال من المخزن','edit'],edit:['تعديل بيانات','edit']};
+ const STOCK_TABS=[['all','الكل',null],['in','دخول',['add','restock']],['out','بيع',['sale','sale_cancel','return']],['edit','تعديلات',['edit','reduce','archive']]];
+ const STOCK_FIELDS={name:'الاسم',shop_id:'المحل',buy_price:'سعر الشراء',sell_price:'سعر البيع',min_price:'أقل سعر'};
+ function demoStock(id){
+  const rows=[];for(const d of S.devices.filter(x=>!id||x.id===id)){let q=d.qty;const base={device_id:d.id,name:d.name,shop_id:d.shopId,changes:{}};
+   for(const s of S.sales.filter(x=>x.deviceId===d.id&&!x.deleted).sort((a,b)=>b.ts-a.ts)){rows.push({...base,id:'s'+s.id,at:s.ts,actor_id:s.userId,kind:'sale',before:q+s.qty,after:q,sale_id:s.id,price:s.price});q+=s.qty;}
+   rows.push({...base,id:'a'+d.id,at:d.created||Date.now()-9*864e5,actor_id:me.id,kind:'add',before:null,after:q});}
+  return rows.sort((a,b)=>b.at-a.at);
+ }
+ async function loadStock(id){
+  const key=id||'all',actor=me?.id;stock={key,rows:null,error:false};
+  try{const rows=DEMO?demoStock(id):must(await sb.rpc('hcash_stock_log',{p_device:id||null}));if(me?.id!==actor||stock.key!==key)return;stock.rows=rows.map(r=>({...r,at:typeof r.at==='number'?r.at:Date.parse(r.at)}));}
+  catch(_){if(me?.id!==actor||stock.key!==key)return;stock.error=true;}
+  if(ui.modal?.kind==='stock'&&(ui.modal.id||'all')===key)render();
+ }
+ function stockRow(r,single){
+  const [label,tone]=STOCK[r.kind]||STOCK.edit,delta=r.after-(r.before||0),who=user(r.actor_id)?.name;
+  const value=(k,v)=>v==null?'—':k==='shop_id'?esc(shop(v)?.name||'—'):k==='name'?esc(v):nf(Number(v));
+  const changes=Object.entries(r.changes||{}).map(([k,[a,b]])=>`<small>${STOCK_FIELDS[k]||''}: ${value(k,a)} ← ${value(k,b)}</small>`).join('');
+  const meta=[single?null:label,who?esc(who):null,tm(r.at),!single&&S.shops.length>1?esc(shop(r.shop_id)?.name||''):null].filter(Boolean).join(' · ');
+  const title=single?label:r.name,link=r.sale_id?`<button class="detail-title" data-a="detail" data-v="sale:${r.sale_id}">${esc(title)}</button>`:`<b>${esc(title)}</b>`;
+  return `<li class="item stock-row"><div class="mid">${link}<small>${meta}</small>${r.kind==='sale'&&r.price!=null?`<small>بسعر ${nf(Number(r.price))}</small>`:''}${changes}${r.inferred?'<small>التاريخ من يوم إضافة الجهاز، والكمية محسوبة من المبيعات.</small>':''}</div><div class="end">${delta?`<b class="stock-delta ${tone}" dir="ltr">${delta>0?'+':'−'}${Math.abs(delta)}</b>`:''}<small>الرصيد ${nf(r.after)}</small></div></li>`;
+ }
+ function stockModal(m){
+  if(me?.role!=='admin')return '';
+  const d=m.id?device(m.id):null,name=d?.name||stock.rows?.[0]?.name||'';
+  const head=m.id?`<h2>سجل ${esc(name)}</h2>`:'<h2>سجل المخزن</h2>';
+  const back=d?`<button type="button" class="back" data-a="devEdit" data-v="${d.id}">→ بيانات الجهاز</button>`:'';
+  if(stock.error)return sheet(head,`${back}<p class="err" role="alert">السجل ما اتحمّلش. اتأكد من النت وجرّب تاني.</p><button class="btn wide" data-a="stockLog" data-v="${m.id||''}">جرّب تاني</button>`);
+  if(!stock.rows)return sheet(head,`${back}<p class="muted" role="status">بيحمّل السجل…</p>`);
+  const all=stock.rows.filter(r=>m.id||ui.dshop==='all'||r.shop_id===ui.dshop),tab=STOCK_TABS.find(t=>t[0]===m.tab)||STOCK_TABS[0],rows=tab[2]?all.filter(r=>tab[2].includes(r.kind)):all;
+  let day='',list='';for(const r of rows){const ds=dayOf(r.at);if(ds!==day){if(day)list+='</ul></section>';day=ds;list+=`<section><h3 class="stock-day">${esc(dayLabel(ds))}</h3><ul class="list">`;}list+=stockRow(r,!!m.id);}if(day)list+='</ul></section>';
+  const sum=kinds=>all.filter(r=>kinds.includes(r.kind)).reduce((n,r)=>n+r.after-(r.before||0),0);
+  const summary=m.id?`<div class="stock-sum"><div><small>دخل</small><b class="num">${nf(sum(['add','restock']))}</b></div><div><small>اتباع</small><b class="num">${nf(-sum(['sale','sale_cancel','return']))}</b></div><div><small>موجود</small><b class="num">${nf(all[0]?.after||0)}</b></div></div>`:'';
+  return sheet(head,`${back}${summary}<div class="stock-tabs" role="group" aria-label="نوع الحركة">${STOCK_TABS.map(([k,l])=>`<button type="button" class="${tab[0]===k?'on':''}" aria-pressed="${tab[0]===k}" data-a="stockTab" data-v="${k}">${l}</button>`).join('')}</div>${list||'<p class="empty">مفيش حركات هنا.</p>'}${!m.id&&stock.rows.length>=500?'<p class="muted small">دي آخر ٥٠٠ حركة. لسجل أقدم افتح الجهاز نفسه.</p>':''}`);
+ }
  function modal(m){
+  if(m.kind==='stock')return stockModal(m);
   if(m.kind==='detail'){
    const [kind,id]=m.ref.split(':'),x=kind==='tx'?S.txs.find(r=>r.id===id):kind==='sale'?S.sales.find(r=>r.id===id):returns.find(r=>r.id===id);if(!x)return sheet('<h2>تفاصيل الحركة</h2>','<p>الحركة غير متاحة للحساب الحالي.</p>');
    const title=kind==='tx'?pname(x):x.name,amount=kind==='tx'?x.amount:kind==='sale'?x.price*x.qty:x.amount;
@@ -59,6 +98,8 @@ window.HCashCommerce=(()=>{
   }catch(error){if(me?.id===actor&&ui.modal===m)formErr(errText(error));}finally{if(me?.id===actor)ui.approvingSale=false;if(button?.isConnected){button.disabled=false;button.textContent='سجّل البيع';}}
  }
  function install(A,F){
+  A.stockLog=id=>{if(me?.role!=='admin')return false;ui.modal={kind:'stock',id:id||null,tab:'all'};void loadStock(id||null);};
+  A.stockTab=tab=>{if(ui.modal?.kind!=='stock')return false;ui.modal.tab=tab;};
   A.detail=ref=>{ui.modal={kind:'detail',ref};const [kind,id]=ref.split(':');if(kind==='sale'&&!S.sales.some(x=>x.id===id)&&me.role==='admin'&&!DEMO){const actor=me.id;void sb.from('device_sales').select('*').eq('id',id).maybeSingle().then(result=>{if(me?.id!==actor)return;if(result.data)upsert(S.sales,mapSale(result.data));if(ui.modal?.ref===ref)render();}).catch(()=>{if(me?.id===actor){toast('تعذر تحميل البيعة الأصلية. راجع الاتصال.');render();}});}};
   A.returnSale=id=>{const s=S.sales.find(x=>x.id===id);if(me.role!=='admin'||!s||remaining(s)<1)return false;ui.modal={kind:'return',id,requestId:uuid()};};
   A.toggleCost=id=>{if(me.role!=='admin')return false;const value=!prefs.find(p=>p.user_id===id)?.view_cost;if(DEMO){toast('وضع تجربة؛ الصلاحيات لم تتغير.');return false;}void act(async()=>{must(await sb.from('hcash_staff_preferences').upsert({user_id:id,view_cost:value}));},{done:()=>toast(value?'التكلفة ظاهرة للحساب':'التكلفة مخفية عن الحساب')});return false;};
@@ -70,6 +111,6 @@ window.HCashCommerce=(()=>{
  function signal(){if(!me||me.role==='staff')return;clearTimeout(signalTimer);signalTimer=setTimeout(()=>refresh().then(softRender).catch(()=>{}),350);}
  document.addEventListener('input',event=>{if(ui.modal?.kind!=='return'||event.target.form?.id!=='returnf')return;const m=ui.modal,s=S.sales.find(x=>x.id===m.id);if(event.target.name==='amount')m.refundCustom=true;if(event.target.name==='qty'&&!m.refundCustom&&s){const amount=event.target.form.elements.namedItem('amount');if(amount)amount.value=String(Math.round(Number(event.target.value)*s.price*100)/100);}});
  function quickActions(){return `<details class="ledger-fold light owner-shortcuts"><summary>تسجيل سريع</summary><div class="quick-actions"><button class="btn" data-a="type" data-v="took">أخدت</button><button class="btn" data-a="type" data-v="gave">أعطيت</button><button class="btn" data-a="sell">بيع جهاز</button><button class="btn" data-a="hrOpen">الحضور</button></div></details>`;}
- return {acceptSearchReturn:r=>upsert(returns,mapReturn(r)),applySnapshot,quickActions,load,pages,canCost,dayReturns,dayNet,net,returnItem,returnList,modal,pricePolicy,install,costButton,remaining,signal,get returns(){return returns;},reset(){returns=[];prefs=[];clearTimeout(signalTimer);}};
+ return {acceptSearchReturn:r=>upsert(returns,mapReturn(r)),applySnapshot,quickActions,load,pages,canCost,dayReturns,dayNet,net,returnItem,returnList,modal,pricePolicy,install,costButton,remaining,signal,get returns(){return returns;},reset(){returns=[];prefs=[];stock={key:null,rows:null,error:false};clearTimeout(signalTimer);}};
 })();
 

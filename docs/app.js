@@ -1,6 +1,6 @@
 'use strict';
 const CFG = window.YAWMEYA_CONFIG;
-const APP_VERSION = 47; // bump with version.json on every release so open apps refresh themselves
+const APP_VERSION = 48; // bump with version.json on every release so open apps refresh themselves
 // Append the changes for each release before bumping APP_VERSION.
 const RELEASE_NOTES = [
   {version:41, changes:[
@@ -36,6 +36,11 @@ const RELEASE_NOTES = [
     'صفحة الحضور بقت أبسط: المتابعة والموظفين والمرتبات والمراجعة في صف واحد.',
     'رسايل جماعية: ابعت لكذا موظف أو لمحل كامل أو للكل مرة واحدة.',
     'آخر رسالة بعتها مبقتش بتفضل ظاهرة في الرئيسية.'
+  ]},
+  {version:48, changes:[
+    'سجل المخزن: كل جهاز دخل امتى وبكام قطعة، واتباع امتى ومين باعه، والرصيد بعد كل حركة.',
+    'الأجهزة القديمة سجلها موجود من يوم ما اتضافت.',
+    'سجل لكل جهاز لوحده من صفحة الجهاز.'
   ]}
 ];
 const RECOVERY_EMAIL = 'k_elgindy@yahoo.com';
@@ -156,7 +161,7 @@ const mapTx = r => ({id:r.id, ts:Date.parse(r.ts), date:r.day, shopId:r.shop_id,
   deleted:r.deleted_at ? {by:r.deleted_by, ts:Date.parse(r.deleted_at), reason:r.delete_reason} : null,
   transferred:!!r.transferred_at, transferredAt:r.transferred_at ? Date.parse(r.transferred_at) : null, dayId:r.day_id});
 const mapDay = r => ({id:r.id, shopId:r.shop_id, openedAt:Date.parse(r.opened_at), openedBy:r.opened_by, closedAt:r.closed_at ? Date.parse(r.closed_at) : null, closedBy:r.closed_by, opening:r.opening_balance == null ? null : Number(r.opening_balance), accOpening:r.acc_opening == null ? null : Number(r.acc_opening)});
-const mapDev = r => ({id:r.id, shopId:r.shop_id, name:r.name, buy:r.buy_price==null?null:Number(r.buy_price), minPrice:r.min_price==null?null:Number(r.min_price), sell:Number(r.sell_price), qty:r.qty, archived:!!r.archived});
+const mapDev = r => ({id:r.id, shopId:r.shop_id, name:r.name, buy:r.buy_price==null?null:Number(r.buy_price), minPrice:r.min_price==null?null:Number(r.min_price), sell:Number(r.sell_price), qty:r.qty, archived:!!r.archived, created:r.created_at ? Date.parse(r.created_at) : null});
 const mapSale = r => ({id:r.id, ts:Date.parse(r.ts), shopId:r.shop_id, dayId:r.day_id, deviceId:r.device_id, name:r.device_name, qty:r.qty,
   cancelReason:r.cancel_reason, deletedAt:r.deleted_at?Date.parse(r.deleted_at):null, deletedBy:r.deleted_by, buy:r.buy_price==null?null:Number(r.buy_price), price:Number(r.sell_price), pay:r.pay, voucher:r.voucher || '', userId:r.user_id, deleted:!!r.deleted_at});
 const mapNote = n => ({recipient:n.recipient_id,shiftId:n.attendance_shift, id:n.id, ts:Date.parse(n.ts), text:n.text, kind:n.kind, read:n.read});
@@ -657,9 +662,10 @@ function tabDev(){
   const sl = S.sales.filter(s => !s.deleted && (ui.dshop === 'all' || s.shopId === ui.dshop)), st = HCashCommerce.net(saleTot(sl.filter(s => dayOf(s.ts) === today())),HCashCommerce.returns.filter(r=>dayOf(r.ts)===today()&&(ui.dshop==='all'||r.shopId===ui.dshop)));
   const recent = [...sl].sort((a, b) => b.ts - a.ts).slice(0, 15);
   return `<button class="btn primary wide" data-a="devNew" style="box-shadow:var(--shadow)">+ ضيف جهاز للمخزن</button>
+    <button class="btn wide" data-a="stockLog">سجل المخزن · دخل إيه وامتى</button>
     ${ds.length ? `<section><h2>المخزن</h2><ul class="list">${ds.map(d => `<li class="item tap" data-a="devEdit" data-v="${d.id}">
       <span class="av devav" aria-hidden="true">${icon.dev}</span>
-      <div class="mid"><b>${esc(d.name)}</b><small>${ui.dshop==='all'?esc(shop(d.shopId)?.name):'سعر البيع'}</small><div class="device-sale-price">${money(d.sell)}</div>${d.minPrice!=null?`<small>الحد الأدنى ${nf(d.minPrice)}</small>`:''}</div>
+      <div class="mid"><b>${esc(d.name)}</b><small>${ui.dshop==='all'?esc(shop(d.shopId)?.name):'سعر البيع'}</small><div class="device-sale-price">${money(d.sell)}</div>${d.minPrice!=null?`<small>الحد الأدنى ${nf(d.minPrice)}</small>`:''}${d.created?`<small>دخل المخزن ${esc(dayLabel(dayOf(d.created)))}</small>`:''}</div>
       <div class="end"><span class="stock ${d.qty ? '' : 'out'}"><b class="num">${d.qty}</b><small>${d.qty ? 'متاح' : 'خلص'}</small></span></div></li>`).join('')}</ul></section>`
       : `<p class="empty">المخزن فاضي. ضيف أول جهاز.</p>`}
     ${st.count||st.returned ? `<section><h2>صافي مبيعات النهارده</h2><div class="kpis3 card"><div><small>اتباع</small><b class="num">${st.count}</b></div><div><small>بفلوس</small><b class="num">${nf(st.total)}</b></div><div><small>مكسب</small><b class="num took-t">${nf(st.profit)}</b></div></div></section>` : ''}
@@ -860,6 +866,7 @@ function renderModal(){
       <div class="field"><label for="dv-min">أقل سعر بيع للكاشير · اختياري</label><input id="dv-min" name="min" inputmode="decimal" value="${d?.minPrice??''}" placeholder="أقل منه يحتاج موافقة هشام"><small>سيبه فاضي لو مفيش حد أدنى.</small></div><div class="field"><label for="dv-qty">${d ? 'الكمية في المخزن دلوقتي' : 'الكمية'}</label><input id="dv-qty" name="qty" inputmode="numeric" value="${d ? d.qty : '1'}" autocomplete="off"></div>
       <p id="ferr" class="err" role="alert"></p>
       <button class="btn primary wide">${d ? 'احفظ' : 'ضيف للمخزن'}</button>
+      ${d ? `<button type="button" class="btn wide" data-a="stockLog" data-v="${d.id}">سجل الجهاز${d.created ? ` · دخل ${esc(dayLabel(dayOf(d.created)))}` : ''}</button>` : ''}
       ${d ? `<div class="row2" style="margin-top:4px">${d.qty ? `<button type="button" class="btn" data-a="devSell" data-v="${d.id}">بيع من هنا</button>` : '<span></span>'}<button type="button" class="btn danger" data-a="devDel" data-v="${d.id}">شيله من المخزن</button></div>` : ''}</form>`);
   }
   if (m.kind === 'delSale'){
@@ -1459,7 +1466,7 @@ const F = {
     if (d) op(() => { Object.assign(d, {shopId, name, buy, sell, minPrice, qty}); ui.modal = null; toast(`${name} اتحفظ`); },
       async () => must(await sb.from('devices').update(row).eq('id', d.id)), 'ما اتحفظش.');
     else { const id = uuid();
-      op(() => { S.devices.push({id, shopId, name, buy, sell, minPrice, qty, archived:false}); ui.modal = null; toast(`${name} اتضاف للمخزن (${qty})`); },
+      op(() => { S.devices.push({id, shopId, name, buy, sell, minPrice, qty, archived:false, created:Date.now()}); ui.modal = null; toast(`${name} اتضاف للمخزن (${qty})`); },
         async () => must(await sb.from('devices').insert({id, ...row})), 'ما اتضافش.'); }
   },
   drawersf(fd){
@@ -1568,7 +1575,7 @@ function demoData(role){
   const days = [{id:'d0', shopId:'s1', openedAt:at(y, 9, 0), openedBy:'u1', closedAt:at(y, 23, 40), closedBy:'u1', opening:98000},
     {id:'d1', shopId:'s1', openedAt:at(t, 10, 0), openedBy:'u1', closedAt:null, opening:100000, accOpening:5000}, {id:'d2', shopId:'s2', openedAt:at(t, 10, 30), openedBy:'u2', closedAt:null}];
   txs.forEach(x => x.dayId = x.date === y ? 'd0' : (x.shopId === 's1' ? 'd1' : 'd2'));
-  const dv = (id, shopId, name, buy, sell, qty) => ({id, shopId, name, buy, sell, minPrice:Math.max(0,sell-300), qty, archived:false});
+  const dv = (id, shopId, name, buy, sell, qty) => ({id, shopId, name, buy, sell, minPrice:Math.max(0,sell-300), qty, archived:false, created:Date.now()-9*864e5});
   const devices = [dv('v1', 's1', 'سامسونج A15 128 جيجا', 7800, 8500, 4), dv('v2', 's1', 'ريلمي C53', 6900, 7400, 2), dv('v3', 's1', 'آيفون 13 128 جيجا', 24500, 26500, 1),
     dv('v4', 's1', 'شاومي ريدمي 13C', 5600, 6100, 0), dv('v5', 's2', 'أوبو A18', 5200, 5650, 3)];
   const sl = (id, h, m, deviceId, qty, price, pay, voucher = '') => { const d = devices.find(x => x.id === deviceId);
